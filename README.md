@@ -20,4 +20,4 @@ An animated ASCII ocean night: moonlight glittering on waves, surf running up a 
 - **Drawing:** a cached glyph atlas composites every cell in one NumPy operation.
 
 ## Credit
-Style inspired by the AURORA piece by [dwcminh](https://github.com/dwcminh/ascii-art). Built with AI assistance.
+Style inspired by the AURORA piece by [dwcminh](https://github.com/dwcminh/ascii-art). Built with AI guidance for math on reflections and wave forms.
