@@ -88,18 +88,7 @@ def water(t):
     # Base flash rate (rad/s): lower = slower glistening.
     flash = np.sin(TAU * GRAIN * 31 + loop_freq(1.6) * t * (1 + (GRAIN * 7).astype(int) % 3))
     sparkle = (flash > 0.8) & (GRAIN[::-1] < path * (0.18 + glint) * 0.85)
-    lum = lum * swell
-    # Far swell lines: broken, uneven streaks where single waves are too small to resolve.
-    rl, c = row[HORIZON:] - HORIZON, col[HORIZON:]
-    streak = (np.sin(0.23 * c + 2.1 * rl - loop_freq(1.2) * t + 2 * np.sin(0.07 * c + rl))
-              + np.sin(0.41 * c - 1.3 * rl + loop_freq(0.8) * t + 1.7 * np.sin(0.11 * c - 0.6 * rl))) / 2
-    far = np.exp(-rl / 11)
-    lum = lum * (1 + 0.55 * streak * far)
-    rgb = rgb * (1 + 0.30 * streak * far)[..., None]
-    lum = np.where((streak < -0.42) & (rl < 13), 0.0, lum)       # gaps break up the rows
-    haze = (0.8 * np.exp(-rl / 2.0) * (1 - 0.6 * path))[..., None]
-    rgb = rgb * (1 - haze) + np.array([44, 66, 108.]) * haze
-    return np.where(sparkle, 1.2, lum), np.where(
+    return np.where(sparkle, 1.2, lum * swell), np.where(
         sparkle[..., None], np.array([255, 244, 200.]), rgb)
 
 
@@ -271,7 +260,7 @@ def sea_and_sand(t):
     sand = gap < 0
     dry_lum = 0.16 + 0.30 * GRAIN
     moonlight = 1 + 0.3 * np.exp(-((col[HORIZON:] - M_COL) / 45) ** 2)
-    tone = (1 + 0.40 * np.clip(RELIEF, -0.6, 1)) * (0.92 + 0.16 * GRAIN) * moonlight
+    tone = (1 + 0.62 * RELIEF) * (0.9 + 0.2 * GRAIN) * moonlight
     dry_rgb = np.array([132, 111, 88.]) * tone[..., None]
     wet_rgb = np.array([62, 58, 62.]) + (rgb - [14, 45, 90]) * 0.75
     k = wet[..., None]
@@ -290,30 +279,19 @@ def sea_and_sand(t):
     grains = np.array(list(" .,:;"))[level]
     dry = sand & (wet < 0.25)
     chars = np.where(dry, grains, chars)
-    ridge_line = dry & (RELIEF > 0.72) & (GRAIN > 0.35)
-    chars = np.where(ridge_line, "~", chars)
-    rgb = np.where(ridge_line[..., None], rgb * 1.18, rgb)
     for lo, mark, colour in ((0.975, "o", (150, 140, 128)), (0.99, "@", (215, 190, 170))):
         stone = dry & (PEBBLE > lo)
         chars = np.where(stone, mark, chars)
         rgb = np.where(stone[..., None], np.array(colour), rgb)
 
-    # Shoreline foam: a ragged, broken lip with a thinning trail of lace behind it.
-    tick = np.floor(t * 6)
-    grit = noise(col[HORIZON:] + 0.37 * tick, row[HORIZON:] * 3.1)
+    # Shoreline foam: a simple bright lip.
     width = np.minimum(0.004 * Z**2 / EYE + 0.12, 0.45)
-    jitter = 0.55 * width * (np.sin(7.3 * X + 2 * W_SURF * t) * np.sin(2.9 * X - W_SURF * t) + grit - 0.5)
-    lip = np.exp(-((gap - jitter) / width) ** 2)
-    front = (lip > 0.4) & (gap > -width) & (grit > 0.16) & (Z < 18)
-    web = np.abs(np.sin(3.1 * X + 2.2 * np.sin(2.4 * Z + W_SURF * t))
-                 + np.sin(4.3 * (gap) + 1.8 * np.sin(1.9 * X - W_SURF * t)))
-    lace = (gap > 0) & (gap < 2.2) & (web < 0.45) & (grit < 0.9 * np.exp(-gap / 1.1)) & (Z < 18)
-    chars = np.where(lace, np.where(grit > 0.22, ":", "\u00b0"), chars)
-    rgb = np.where(lace[..., None], np.array([135, 172, 198.]), rgb)
-    mix = np.clip(lip * 0.7 + grit * 0.45, 0, 0.999)
-    marks = np.array(list(".\u00b7:\u00b0oo%@"))[(mix * 8).astype(int)]
-    chars = np.where(front, marks, chars)
-    rgb = np.where(front[..., None], np.array([200, 220, 235.]) * (0.45 + 0.55 * mix)[..., None], rgb)
+    lip = np.exp(-(gap / width) ** 2)
+    broken = (0.5 + 0.2 * np.sin(5.3 * X + 3 * np.sin(2.1 * Z + W_SURF * t))
+              + 0.17 * np.sin(1.31 * X - 4.7 * Z) + 0.13 * np.sin(11.7 * X + 2.9 * Z))
+    foam = (lip > 0.35) & (gap > -width) & (Z < 18)
+    chars = np.where(foam, np.where(broken > 0.6, "@", np.where(broken > 0.3, "o", ":")), chars)
+    rgb = np.where(foam[..., None], np.array([200, 220, 235.]) * (0.35 + 0.65 * lip)[..., None], rgb)
     breakers(chars, rgb, t)
     return chars, rgb
 
@@ -373,24 +351,12 @@ STARS = [(rng.integers(0, W), rng.integers(0, HORIZON - 1), rng.uniform(0, TAU),
 TINTS = np.array([[185, 205, 255], [255, 255, 255], [255, 232, 200]], float)
 
 
-def sky(t):
+def sky():
     k = (row[:HORIZON] / HORIZON)[..., None] ** 2
     base = np.array([5, 8, 22.]) + k * np.array([18, 32, 55.])
-    c, r = col[:HORIZON], row[:HORIZON]
-    dist = np.hypot(c - M_COL, 2 * (r - M_ROW))
+    dist = np.hypot(col - M_COL, 2 * (row - M_ROW))[:HORIZON]
     base = base + (np.exp(-dist / 11) * 0.75 + np.exp(-dist / 38) * 0.3)[..., None] * np.array([85, 92, 105.])
-    # Whole-number frequencies in u make the drift loop seamlessly.
-    u = TAU * (c / W - t / SET_LOOP)
-    shape = (np.sin(2 * u + 0.45 * r) + 0.8 * np.sin(3 * u - 0.8 * r + 2)
-             + 0.45 * np.sin(7 * u + 0.9 * r + 2 * np.sin(2 * u)) + 0.25 * np.sin(13 * u - 1.3 * r))
-    band = np.exp(-((r - 12.5) / 2.8) ** 2) + 0.6 * np.exp(-((r - 5) / 1.8) ** 2) * (c < 66)
-    dens = smooth((shape * band - 0.25) / 1.3)
-    near = np.exp(-dist / 28)[..., None]
-    body = np.array([32, 41, 66.]) + near * np.array([62, 62, 56.])
-    rim = (4 * dens * (1 - dens))[..., None] * (0.12 + near) * np.array([70, 72, 70.])
-    cover = (0.85 * dens)[..., None]
-    base = base * (1 - cover) + body * cover + rim
-    return np.full((HORIZON, W), " ", dtype="<U1"), base, dens
+    return np.full((HORIZON, W), " ", dtype="<U1"), base
 
 
 def render(t):
@@ -398,7 +364,7 @@ def render(t):
     t = t % LOOP
     chars = np.full((H, W), " ", dtype="<U1")
     rgb = np.zeros((H, W, 3))
-    sc, glow, dens = sky(sea_t)
+    sc, glow = sky()
     chars[:HORIZON] = sc
     rgb[:HORIZON] = glow
     # Drawn faint to bright, so large stars sit on top.
@@ -406,8 +372,6 @@ def render(t):
         twinkle = 0.75 + 0.25 * np.sin(freq * t + phase)
         c = "." if mag < 0.45 else "\u00b7" if mag < 0.65 else "+" if mag < 0.88 else "*"
         tint = TINTS[i % 3]
-        if dens[y, x] > 0.3:
-            continue                         # behind a cloud
         chars[y, x] = c
         rgb[y, x] = tint * (0.38 + 0.62 * mag) * twinkle
         if mag > 0.95:                       # brightest: four diffraction spikes
@@ -425,6 +389,14 @@ def render(t):
     tone = np.clip(1.0 - 0.45 * maria - 0.2 * rad**4, 0, 1)
     chars[disc] = np.array(list(":=+*#%@"))[(tone[disc] * 6).astype(int)]
     rgb[disc] = np.array([255, 246, 215]) * tone[disc][:, None]
+
+    # Thin clouds drifting once across the screen every 64 seconds.
+    u = TAU * (col / W - sea_t / SET_LOOP)
+    cloud = (np.sin(2 * u + row * 0.5) + np.sin(5 * u - row * 0.9) + 0.6 * np.sin(11 * u + row))
+    band = (cloud * np.exp(-((row - 12) / 3.0) ** 2) > 0.9) & ~disc
+    chars[band] = "~"
+    near = np.exp(-np.hypot(col - M_COL, 2 * (row - M_ROW)) / 30)[band][:, None]
+    rgb[band] = np.array([35, 48, 75]) + near * np.array([150, 140, 110])
 
     # Shooting stars: fixed schedule, so the loop stays seamless.
     for start, x0, y0, dx_, dy_ in ((2.0, 20, 2, 34, 8), (9.5, 140, 1, -28, 9), (13.2, 52, 4, 22, 6)):
